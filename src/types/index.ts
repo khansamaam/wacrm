@@ -1,5 +1,6 @@
 import type { AccountRole } from '@/lib/auth/roles';
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
+import type { AdReferral } from '@/lib/whatsapp/ad-referral';
 
 export type {
   InteractiveMessagePayload,
@@ -304,6 +305,11 @@ export interface Message {
    * badge in the inbox. Migration 033.
    */
   ai_generated?: boolean;
+  /**
+   * Click-to-WhatsApp ad / post the customer tapped to send this message
+   * (headline, link, ids). Drives the "From ad" card. Migration 068.
+   */
+  ad_referral?: AdReferral | null;
 }
 
 export type ReactionActor = 'customer' | 'agent';

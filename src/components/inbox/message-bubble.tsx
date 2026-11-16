@@ -20,6 +20,7 @@ import {
   Trash2,
   Download,
   X,
+  Megaphone,
 } from "lucide-react";
 import { format } from "date-fns";
 import { ReplyQuote } from "./reply-quote";
@@ -91,6 +92,7 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
   const t = useTranslations("Inbox.bubble");
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewerOpen, setViewerOpen] = useState(false);
   // The blob URL currently held, so it can be released on change/unmount
@@ -104,6 +106,8 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
     if (url.startsWith("/api/whatsapp/media/")) {
       try {
         const res = await fetch(url);
+        // 410: Meta deleted the file (~7 days) before a copy was kept.
+        if (res.status === 410) setExpired(true);
         if (!res.ok) throw new Error("Failed to load media");
         const blob = await res.blob();
         const blobUrl = URL.createObjectURL(blob);
@@ -129,6 +133,15 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
       }
     };
   }, [loadImage]);
+
+  if (expired) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+        <ImageOff className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span>{t("photoExpired")}</span>
+      </div>
+    );
+  }
 
   if (error) {
     return (
@@ -506,6 +519,64 @@ function MessageContent({ message, t }: { message: Message, t: ReturnType<typeof
   }
 }
 
+/**
+ * "From ad" card on the first message of a Click-to-WhatsApp lead: which
+ * ad or post the customer tapped, so agents know what they are asking about.
+ */
+function AdReferralCard({
+  referral,
+  t,
+}: {
+  referral: NonNullable<Message["ad_referral"]>;
+  t: ReturnType<typeof useTranslations>;
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const image = referral.thumbnail_url || referral.image_url;
+  const label = referral.source_type === "post" ? t("fromPost") : t("fromAd");
+  return (
+    <div className="mb-1.5 max-w-64 overflow-hidden rounded-lg border border-border/60 bg-background/60 text-foreground">
+      <div className="flex items-center gap-1.5 px-2.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-primary">
+        <Megaphone className="h-3 w-3" />
+        {label}
+      </div>
+      <div className="flex gap-2 px-2.5 pb-2 pt-1">
+        {image && !imageFailed && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={image}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="h-12 w-12 shrink-0 rounded object-cover"
+            onError={() => setImageFailed(true)}
+          />
+        )}
+        <div className="min-w-0 text-xs">
+          {referral.headline && (
+            <p className="line-clamp-2 font-medium">{referral.headline}</p>
+          )}
+          {referral.body && (
+            <p className="line-clamp-2 text-muted-foreground">{referral.body}</p>
+          )}
+          {!referral.headline && !referral.body && referral.source_id && (
+            <p className="text-muted-foreground">{t("adId", { id: referral.source_id })}</p>
+          )}
+          {referral.source_url && (
+            <a
+              href={referral.source_url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="mt-0.5 inline-flex items-center gap-1 text-primary hover:underline"
+            >
+              <ExternalLink className="h-3 w-3" />
+              {referral.source_type === "post" ? t("viewPost") : t("viewAd")}
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MessageBubble({
   message,
   reply,
@@ -541,6 +612,9 @@ export function MessageBubble({
             preview={reply.preview}
             onPrimary={isAgent}
           />
+        )}
+        {message.ad_referral && (
+          <AdReferralCard referral={message.ad_referral} t={t} />
         )}
         <MessageContent message={message} t={t} />
         <div

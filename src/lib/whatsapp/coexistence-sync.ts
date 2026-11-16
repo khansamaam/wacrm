@@ -5,6 +5,7 @@ import { sanitizePhoneForMeta } from '@/lib/whatsapp/phone-utils'
 import { findOrCreateContact, resolveAuditUserId } from '@/lib/api/v1/contacts'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { requestSmbAppDataSync } from '@/lib/whatsapp/meta-api'
+import { archiveWhatsAppMedia } from '@/lib/storage/media-archive'
 
 type JsonRecord = Record<string, unknown>
 
@@ -349,6 +350,9 @@ async function persistImportedMessage(
   })
   if (error?.code === '23505') return
   if (error) throw new Error(`Unable to import coexistence message: ${error.message}`)
+
+  // Permanent copy of Business App media (Meta deletes it after ~7 days).
+  if (mediaId) await archiveWhatsAppMedia({ whatsappNumberId, mediaId, db })
 
   // Keep the inbox preview in step with Business App echoes / history, but
   // only move it forward: an older history message must not replace a

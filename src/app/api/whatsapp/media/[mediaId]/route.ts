@@ -1,9 +1,14 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getSessionUser } from '@/lib/auth/session-user'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { resolveWhatsAppNumber, WhatsAppNumberError } from '@/lib/whatsapp/numbers'
+import {
+  getArchivedMedia,
+  isExpiredMetaMediaError,
+  putArchivedMedia,
+} from '@/lib/storage/media-archive'
 
 // Meta media ids are immutable, so downloaded bytes can be reused. Keeping
 // recent files in memory skips the two Meta round trips (URL lookup +
@@ -111,10 +116,27 @@ export async function GET(
     const cached = readMediaCache(cacheKey)
     if (cached) return mediaResponse(cached.buffer, cached.contentType)
 
+    // Permanent stored copy (Meta deletes media after about 7 days).
+    const archived = await getArchivedMedia(config.id, mediaId)
+    if (archived) {
+      writeMediaCache(cacheKey, archived.buffer, archived.contentType)
+      return mediaResponse(archived.buffer, archived.contentType)
+    }
+
     const accessToken = decrypt(config.access_token)
 
     // Get the download URL from Meta
-    const mediaInfo = await getMediaUrl({ mediaId, accessToken })
+    let mediaInfo
+    try {
+      mediaInfo = await getMediaUrl({ mediaId, accessToken })
+    } catch (error) {
+      if (!isExpiredMetaMediaError(error)) throw error
+      // Expected for media older than Meta's retention; not a server error.
+      return new Response(
+        'This file has expired: WhatsApp keeps media for about 7 days and it was not saved before then.',
+        { status: 410, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, max-age=86400' } },
+      )
+    }
 
     // Download the binary data
     const { buffer, contentType } = await downloadMedia({
@@ -125,6 +147,10 @@ export async function GET(
     const bytes = new Uint8Array(buffer)
     const type = contentType || mediaInfo.mimeType || 'application/octet-stream'
     writeMediaCache(cacheKey, bytes, type)
+    // Not archived yet (sent before archiving was enabled, or the webhook's
+    // copy failed): keep it now, after the response is sent.
+    const numberId = config.id
+    after(() => putArchivedMedia(numberId, mediaId, bytes, type))
     return mediaResponse(bytes, type)
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error)

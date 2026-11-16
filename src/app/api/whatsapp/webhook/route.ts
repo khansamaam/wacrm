@@ -28,6 +28,8 @@ import {
 import { processPendingCoexistenceEvents } from '@/lib/whatsapp/coexistence-sync'
 import { parseInboundReply } from '@/lib/whatsapp/inbound-reply'
 import { relocateSyncedMessage } from '@/lib/whatsapp/synced-message-relocation'
+import { archiveWhatsAppMedia, parseProxyMediaUrl } from '@/lib/storage/media-archive'
+import { isMissingAdReferralColumn, pickAdReferral } from '@/lib/whatsapp/ad-referral'
 import {
   describeUnsupportedMessage,
   normalizeWebhookMessageStatus,
@@ -87,6 +89,8 @@ interface WhatsAppMessage {
   context?: { id: string }
   /** "Delete for everyone": names the message the customer deleted. */
   revoke?: { original_message_id?: string; message_id?: string; id?: string }
+  /** Click-to-WhatsApp ad / post the customer tapped to start the chat. */
+  referral?: unknown
 }
 
 interface WhatsAppWebhookEntry {
@@ -1018,7 +1022,7 @@ async function processMessage(
     .eq('sender_type', 'customer')
   const isFirstInboundMessage = (priorCustomerMsgCount ?? 0) === 0
 
-  const { error: msgError } = await supabaseAdmin().from('messages').insert({
+  const messageRow = {
     conversation_id: conversation.id,
     sender_type: 'customer',
     content_type: contentType,
@@ -1033,7 +1037,15 @@ async function processMessage(
     interactive_reply_id: interactiveReplyId,
     whatsapp_number_id: whatsappNumberId,
     message_origin: messageOrigin,
-  })
+  }
+  const adReferral = pickAdReferral(message.referral)
+  let { error: msgError } = await supabaseAdmin()
+    .from('messages')
+    .insert(adReferral ? { ...messageRow, ad_referral: adReferral } : messageRow)
+  if (adReferral && isMissingAdReferralColumn(msgError)) {
+    // Migration 068 not run yet: keep the message, drop the ad details.
+    ;({ error: msgError } = await supabaseAdmin().from('messages').insert(messageRow))
+  }
 
   if (msgError) {
     console.error('Error inserting message:', msgError)
@@ -1054,6 +1066,11 @@ async function processMessage(
   if (convError) {
     console.error('Error updating conversation:', convError)
   }
+
+  // Keep a permanent copy of the media: Meta deletes it after about 7 days.
+  // No-op until media storage is configured; never throws.
+  const archivable = parseProxyMediaUrl(mediaUrl)
+  if (archivable) await archiveWhatsAppMedia({ ...archivable, accessToken })
 
   // If this contact was a recent broadcast recipient, flag the reply
   // so the broadcast's `replied_count` advances (via the aggregate
