@@ -231,6 +231,7 @@
       "viewAd": "광고 보기",
       "viewPost": "게시물 보기",
       "adId": "광고 {id}",
+      "formReply": "양식 응답",
       "buttonReply": "버튼 응답",
       "interactiveReply": "[인터랙티브 응답]",
       "unsupported": "[지원되지 않는 메시지 형식]",

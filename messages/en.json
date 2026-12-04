@@ -231,6 +231,7 @@
       "viewAd": "View ad",
       "viewPost": "View post",
       "adId": "Ad {id}",
+      "formReply": "Form reply",
       "buttonReply": "Button reply",
       "interactiveReply": "[Interactive reply]",
       "unsupported": "[Unsupported message type]",

@@ -6,6 +6,7 @@ import type { ExternalMessageSyncInput } from '@/lib/whatsapp/external-message-s
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import { sanitizePhoneForMeta } from '@/lib/whatsapp/phone-utils';
 import { SendMessageError } from '@/lib/whatsapp/send-message';
+import { completeSyncedTemplateSnapshot } from '@/lib/whatsapp/external-template-snapshot';
 
 const SUCCESS_STATUS_ORDER: readonly MessageStatus[] = [
   'sending',
@@ -178,8 +179,21 @@ export async function resolveSyncSender(
 export async function syncExternalMessage(
   db: SupabaseClient,
   accountId: string,
-  input: ExternalMessageSyncInput
+  rawInput: ExternalMessageSyncInput
 ): Promise<ExternalMessageSyncResult> {
+  // Show synced templates with the header/footer/buttons the customer saw.
+  const input: ExternalMessageSyncInput =
+    rawInput.contentType === 'template'
+      ? {
+          ...rawInput,
+          templatePayload: await completeSyncedTemplateSnapshot(
+            db,
+            accountId,
+            rawInput.templateName,
+            rawInput.templatePayload
+          ),
+        }
+      : rawInput;
   // A retry (e.g. a later status report) must update the bubble wherever it
   // now lives, even if the status webhook has since moved it to the real
   // sender's chat, so look it up across the workspace first.

@@ -1324,6 +1324,10 @@ async function parseMessageContent(
       // `button`; regular interactive messages use `interactive`. Store both
       // as one internal reply shape so the inbox, Flows, and automations agree.
       const reply = parseInboundReply(message)
+      if (reply?.contentText.startsWith('[Interactive reply')) {
+        // A reply shape we can't read yet: keep the raw form for support.
+        console.warn('[webhook] unreadable interactive reply:', JSON.stringify(message))
+      }
       return reply ? { ...empty, ...reply } : empty
     }
 

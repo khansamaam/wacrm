@@ -26,6 +26,7 @@ import { format } from "date-fns";
 import { ReplyQuote } from "./reply-quote";
 import { MessageReactions } from "./message-reactions";
 import { InteractivePreview } from "@/components/interactive/interactive-preview";
+import { FORM_REPLY_HEADER } from "@/lib/whatsapp/inbound-reply";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
@@ -258,13 +259,23 @@ function TemplateMessageContent({
   t: ReturnType<typeof useTranslations>;
 }) {
   const payload = message.template_payload;
+  // Marks every template send (composer, broadcast, sync API) and names the
+  // approved template, so staff can tell it went out as a template.
+  const badge = (
+    <span
+      className="mb-1 inline-flex max-w-full items-center gap-1 rounded bg-black/15 px-1.5 py-0.5 text-[10px] font-medium"
+      title={message.template_name || undefined}
+    >
+      <LayoutTemplate className="h-3 w-3 shrink-0" />
+      <span className="truncate">
+        {message.template_name ? `${t("template")} · ${message.template_name}` : t("template")}
+      </span>
+    </span>
+  );
   if (!payload) {
     return (
       <div>
-        <span className="mb-1 inline-flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-          <LayoutTemplate className="h-3 w-3" />
-          {t("template")}
-        </span>
+        {badge}
         <WhatsAppTemplateText
           text={message.content_text || message.template_name || t("template")}
         />
@@ -274,6 +285,7 @@ function TemplateMessageContent({
 
   return (
     <div className="min-w-64 max-w-sm">
+      {badge}
       {payload.carousel_cards?.length ? (
         <div className="mb-2 flex max-w-[min(72vw,40rem)] snap-x gap-2 overflow-x-auto pb-1">
           {payload.carousel_cards.map((card, cardIndex) => (
@@ -491,6 +503,31 @@ function MessageContent({ message, t }: { message: Message, t: ReturnType<typeof
         return <InteractivePreview payload={message.interactive_payload} />;
       }
       if (message.sender_type === "customer") {
+        // WhatsApp form (Flow / ad lead form) answers: header line, then
+        // one "Label: value" per line.
+        const text = message.content_text ?? "";
+        if (text === FORM_REPLY_HEADER || text.startsWith(`${FORM_REPLY_HEADER}\n`)) {
+          const fields = text.split("\n").slice(1);
+          return (
+            <div className="flex flex-col gap-0.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                <FileText className="h-3 w-3" />
+                {t("formReply")}
+              </span>
+              {fields.map((line, i) => {
+                const at = line.indexOf(": ");
+                return at > 0 ? (
+                  <p key={i} className="break-words text-sm">
+                    <span className="text-muted-foreground">{line.slice(0, at)}:</span>{" "}
+                    {line.slice(at + 2)}
+                  </p>
+                ) : (
+                  <p key={i} className="break-words text-sm">{line}</p>
+                );
+              })}
+            </div>
+          );
+        }
         return (
           <div className="flex flex-col gap-0.5">
             <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
